@@ -46,6 +46,8 @@ hd server status
 
 The server creates the private tunnel when needed, starts a background bridge, and prints a `CLIENT COMMAND` containing the full tunnel identifier.
 
+`hd server start`, `hd server status`, and `hd server stop` use the last successfully started profile when `--name` is omitted, or `default` if there is no saved profile. Use `--name PROFILE` to manage a specific server.
+
 On the client, use the printed identifier:
 
 ```sh

@@ -588,6 +588,35 @@ fn server_status_selects_managed_profile_and_validates_name() {
 }
 
 #[test]
+fn server_management_rejects_invalid_saved_profile_but_explicit_name_still_works() {
+    let fixture = Fixture::new();
+    let runtime = fixture.root.join(".herdr-devtunnel");
+    fs::create_dir(&runtime).unwrap();
+    #[cfg(unix)]
+    fs::set_permissions(&runtime, fs::Permissions::from_mode(0o700)).unwrap();
+    fs::write(
+        runtime.join("start-defaults.json"),
+        r#"{"name":"../invalid","tunnel":"fixture.use2","port":12345}"#,
+    )
+    .unwrap();
+
+    for subcommand in ["status", "stop"] {
+        let output = fixture.command(subcommand).output().unwrap();
+        assert!(!output.status.success());
+        assert!(String::from_utf8_lossy(&output.stderr).contains("Invalid saved profile name"));
+        let explicit = fixture
+            .command(subcommand)
+            .args(["--name", "default"])
+            .output()
+            .unwrap();
+        success(&explicit);
+        assert!(
+            String::from_utf8_lossy(&explicit.stdout).contains("Server 'default' is not running.")
+        );
+    }
+}
+
+#[test]
 fn managed_server_start_reuses_last_inputs_and_prefers_explicit_flags() {
     let mut fixture = Fixture::new();
     if fixture.port == 43821 {
@@ -634,24 +663,38 @@ fn managed_server_start_reuses_last_inputs_and_prefers_explicit_flags() {
     );
     let first_pid = ready_pid("workbox", "fixture.use2", fixture.port);
 
-    for subcommand in ["status", "stop"] {
-        let output = fixture.command(subcommand).output().unwrap();
-        success(&output);
-        let stdout = String::from_utf8_lossy(&output.stdout);
-        assert!(
-            stdout.contains("Server 'default' is not running."),
-            "{stdout}"
-        );
-    }
+    let status = fixture.command("status").output().unwrap();
+    success(&status);
+    assert!(String::from_utf8_lossy(&status.stdout).contains("Server 'workbox' is running"));
+    let default = fixture
+        .command("stop")
+        .args(["--name", "default"])
+        .output()
+        .unwrap();
+    success(&default);
+    assert!(String::from_utf8_lossy(&default.stdout).contains("Server 'default' is not running."));
     success(&start().output().unwrap());
     assert_eq!(
         ready_pid("workbox", "fixture.use2", fixture.port),
         first_pid
     );
 
-    stop("workbox");
-    success(&start().output().unwrap());
-    ready_pid("workbox", "fixture.use2", fixture.port);
+    let stopped = fixture.command("stop").output().unwrap();
+    success(&stopped);
+    assert!(String::from_utf8_lossy(&stopped.stdout).contains("Server 'workbox' stopped."));
+    let status = fixture.command("status").output().unwrap();
+    success(&status);
+    assert!(String::from_utf8_lossy(&status.stdout).contains("Server 'workbox' is not running."));
+    success(
+        &start()
+            .args(["--tunnel", "fixture.use2", "--port", &port])
+            .output()
+            .unwrap(),
+    );
+    assert_ne!(
+        ready_pid("workbox", "fixture.use2", fixture.port),
+        first_pid
+    );
     assert_eq!(
         fs::read_to_string(fixture.root.join("host-attempts")).unwrap(),
         "2"
@@ -2541,7 +2584,11 @@ fn reconnect_all_restarts_running_servers_and_preserves_client_registrations() {
         second_output.contains(&format!("PID {second_worker}")),
         "{second_output}"
     );
-    let default_status = fixture.command("status").output().unwrap();
+    let default_status = fixture
+        .command("status")
+        .args(["--name", "default"])
+        .output()
+        .unwrap();
     success(&default_status);
     let default_output = String::from_utf8_lossy(&default_status.stdout);
     assert!(

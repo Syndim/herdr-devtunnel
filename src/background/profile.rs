@@ -187,15 +187,30 @@ fn show_status(name: &str, directory: &Path) -> Result<()> {
 }
 
 pub(crate) fn status(args: SessionArgs) -> Result<()> {
-    let directory = directory(&args.name)?;
+    let name = resolve_session_name(args)?;
+    let directory = directory(&name)?;
     let _management = lifecycle::management_lock(&directory)?;
-    show_status(&args.name, &directory)
+    show_status(&name, &directory)
 }
 
 pub(crate) fn stop(args: SessionArgs) -> Result<()> {
-    let directory = directory(&args.name)?;
+    let name = resolve_session_name(args)?;
+    let directory = directory(&name)?;
     let _management = lifecycle::management_lock(&directory)?;
-    stop_in_directory(&args.name, &directory)
+    stop_in_directory(&name, &directory)
+}
+
+fn resolve_session_name(args: SessionArgs) -> Result<String> {
+    let name = match args.name {
+        Some(name) => name,
+        None => {
+            lifecycle::create_runtime_directory(&runtime_directory()?)?;
+            StartDefaults::load()?
+                .map(|defaults| defaults.name)
+                .unwrap_or_else(|| "default".into())
+        }
+    };
+    parse_machine(&name).map_err(|error| anyhow::anyhow!("Invalid saved profile name: {error}"))
 }
 
 pub(crate) fn stop_in_directory(name: &str, directory: &Path) -> Result<()> {
