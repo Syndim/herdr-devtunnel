@@ -124,6 +124,10 @@ jobs:
             target: x86_64-pc-windows-msvc
             executable: hd.exe
             format: zip
+          - runner: windows-11-arm
+            target: aarch64-pc-windows-msvc
+            executable: hd.exe
+            format: zip
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     steps:
@@ -132,7 +136,9 @@ jobs:
           persist-credentials: false
       - name: Install Rust
         shell: bash
-        run: rustup toolchain install 1.89.0 --profile minimal
+        env:
+          TARGET: ${{ matrix.target }}
+        run: rustup toolchain install 1.89.0 --profile minimal --target "$TARGET"
       - name: Build release binary
         shell: bash
         env:
@@ -240,6 +246,7 @@ jobs:
               'herdr-devtunnel-x86_64-apple-darwin.tar.gz',
               'herdr-devtunnel-aarch64-apple-darwin.tar.gz',
               'herdr-devtunnel-x86_64-pc-windows-msvc.zip',
+              'herdr-devtunnel-aarch64-pc-windows-msvc.zip',
           ]
 
           def api(*args):
@@ -329,6 +336,7 @@ jobs:
               'herdr-devtunnel-x86_64-apple-darwin.tar.gz',
               'herdr-devtunnel-aarch64-apple-darwin.tar.gz',
               'herdr-devtunnel-x86_64-pc-windows-msvc.zip',
+              'herdr-devtunnel-aarch64-pc-windows-msvc.zip',
               'SHA256SUMS',
           }
           if set(expected) != names or any(not re.fullmatch(r'[0-9a-f]{64}', v) for v in expected.values()):
@@ -473,6 +481,7 @@ jobs:
               'herdr-devtunnel-x86_64-apple-darwin.tar.gz',
               'herdr-devtunnel-aarch64-apple-darwin.tar.gz',
               'herdr-devtunnel-x86_64-pc-windows-msvc.zip',
+              'herdr-devtunnel-aarch64-pc-windows-msvc.zip',
               'SHA256SUMS',
           }
           if not re.fullmatch(r'[1-9][0-9]*', release_id) or set(expected) != names or any(not re.fullmatch(r'[0-9a-f]{64}', v) for v in expected.values()):

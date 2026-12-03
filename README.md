@@ -13,7 +13,7 @@ mise use -g github:Syndim/herdr-devtunnel@latest
 mise exec -- hd --help
 ```
 
-Releases support Linux x86_64, macOS x86_64 and arm64, and Windows x86_64. To build from source instead, use Rust 1.89 or later:
+Releases support Linux x86_64, macOS x86_64 and arm64, and Windows x86_64 and arm64. To build from source instead, use Rust 1.89 or later:
 
 ```sh
 cargo install --locked --git https://github.com/Syndim/herdr-devtunnel.git
