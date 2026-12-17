@@ -56,6 +56,8 @@ hc machine ls
 hc exec --on remote-box whoami
 ```
 
+Add `--local-port 45000` to `hd client connect` to forward the tunnel on `127.0.0.1:45000` while the machine is connected. The local port must be free and is saved with the machine for reconnects. `--port` selects the remote tunnel port, which defaults to `43821`.
+
 Use the same local `hc` core in Herdr App and in later `hc` commands. To reconnect running servers and registered machines after a restart or network interruption, run:
 
 ```sh

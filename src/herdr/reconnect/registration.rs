@@ -343,6 +343,7 @@ fn valid_transport_words(words: &[String]) -> bool {
                 pair[1].parse::<u64>().is_ok_and(|n| (1..=600).contains(&n)),
             ),
             "--devtunnel" => (8, !pair[1].is_empty()),
+            "--local-port" => (16, pair[1].parse::<u16>().is_ok_and(|n| n > 0)),
             _ => return false,
         };
         if !valid || seen & bit != 0 {

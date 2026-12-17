@@ -86,6 +86,7 @@ pub(crate) struct Connection {
     /// Tunnel name or NAME.CLUSTER (server creation honors the relay suffix).
     #[arg(long, value_parser = parse_tunnel)]
     pub(crate) tunnel: String,
+    /// Remote Dev Tunnel port.
     #[arg(long, default_value_t = DEFAULT_PORT, value_parser = clap::value_parser!(u16).range(1..))]
     pub(crate) port: u16,
     #[arg(long, default_value = "default", value_parser = parse_session, help = "Server hc session (the remote session for client registration)")]
@@ -213,6 +214,9 @@ impl ServerStartArgs {
 pub(crate) struct ClientArgs {
     #[command(flatten)]
     pub(crate) connection: Connection,
+    /// Fixed client loopback port. If omitted, use the port assigned by Dev Tunnels.
+    #[arg(long, value_parser = clap::value_parser!(u16).range(1..))]
+    pub(crate) local_port: Option<u16>,
     #[arg(long, value_parser = parse_machine)]
     pub(crate) name: String,
     #[arg(long, value_parser = parse_session, help = "Local hc session for registration; sets HC_SESSION and removes inherited HC_SOCKET for hc machine add. If omitted, inherits the environment")]
@@ -223,6 +227,8 @@ pub(crate) struct ClientArgs {
 pub(crate) struct ConnectArgs {
     #[command(flatten)]
     pub(crate) connection: Connection,
+    #[arg(long, value_parser = clap::value_parser!(u16).range(1..))]
+    pub(crate) local_port: Option<u16>,
     /// hc-generated bootstrap: validated, never executed.
     pub(crate) bootstrap: String,
 }
