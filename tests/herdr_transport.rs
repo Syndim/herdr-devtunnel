@@ -1098,8 +1098,9 @@ fn native_transport_and_setup_use_only_scratch_processes() {
     connector_process.wait_for_exit();
 
     let mut registration = fixture.connection_with_timeout("client", "30");
+    let local_port = allocate_port().to_string();
     registration
-        .args(["--name", "scratch"])
+        .args(["--name", "scratch", "--local-port", &local_port])
         .env("PATH", &fixture.root);
     #[cfg(unix)]
     registration.env(
@@ -1125,6 +1126,14 @@ fn native_transport_and_setup_use_only_scratch_processes() {
     let expected_via = format!("--via\n\"{}\" \"client\" \"transport\"", exe.display());
     assert!(
         registration_args.contains(&expected_via),
+        "{registration_args}"
+    );
+    #[cfg(not(windows))]
+    let expected_port = format!("'--local-port' '{local_port}'");
+    #[cfg(windows)]
+    let expected_port = format!("\"--local-port\" \"{local_port}\"");
+    assert!(
+        registration_args.contains(&expected_port),
         "{registration_args}"
     );
     registration_process.wait_for_exit();
@@ -1750,8 +1759,8 @@ fn wait_until(mut condition: impl FnMut() -> bool) {
     }
 }
 
-fn open_bridge(fixture: &Fixture) -> BufReader<TcpStream> {
-    let socket = TcpStream::connect(("127.0.0.1", fixture.port)).unwrap();
+fn open_bridge(port: u16) -> BufReader<TcpStream> {
+    let socket = TcpStream::connect(("127.0.0.1", port)).unwrap();
     socket
         .set_read_timeout(Some(Duration::from_secs(5)))
         .unwrap();
@@ -1773,6 +1782,43 @@ fn open_bridge(fixture: &Fixture) -> BufReader<TcpStream> {
 }
 
 #[test]
+fn client_forwards_on_the_requested_local_port_until_transport_exits() {
+    let fixture = Fixture::new();
+    let occupied = reserve_port();
+    let port = occupied.local_addr().unwrap().port();
+    let connector = || {
+        let mut command = fixture.connection("connect");
+        command
+            .args(["--local-port", &port.to_string(), bootstrap()])
+            .stdin(Stdio::piped());
+        command
+    };
+
+    let refused = connector().output().unwrap();
+    assert!(!refused.status.success());
+    assert!(String::from_utf8_lossy(&refused.stderr).contains("Could not bind client local port"));
+    assert!(!fixture.root.join("connect-pid").exists());
+    drop(occupied);
+
+    let mut server = Running::start(fixture.foreground_server());
+    server.ready();
+    let mut connector = Running::start(connector());
+    let mut input = connector.child.stdin.take().unwrap();
+    input.write_all(b"transport probe").unwrap();
+    wait_until(|| !hc_connections(&fixture).is_empty());
+
+    let mut forwarded = open_bridge(port);
+    forwarded.get_mut().shutdown(Shutdown::Write).unwrap();
+    assert_eq!(forwarded.read(&mut [0]).unwrap(), 0);
+    drop(forwarded);
+    drop(input);
+    let output = connector.output();
+    success(&output);
+    assert_eq!(output.stdout, b"transport probe");
+    assert!(TcpStream::connect(("127.0.0.1", port)).is_err());
+}
+
+#[test]
 fn max_bridge_connections_limits_foreground_server_and_releases_slots() {
     let fixture = Fixture::new();
     let mut command = fixture.foreground_server();
@@ -1780,8 +1826,8 @@ fn max_bridge_connections_limits_foreground_server_and_releases_slots() {
     let mut server = Running::start(command);
     server.ready();
 
-    let mut first = open_bridge(&fixture);
-    let mut second = open_bridge(&fixture);
+    let mut first = open_bridge(fixture.port);
+    let mut second = open_bridge(fixture.port);
     let first_process = fixture_identity(&fixture.root.join("hc-connection-1/pid"));
     let second_process = fixture_identity(&fixture.root.join("hc-connection-2/pid"));
     let connections = hc_connections(&fixture);
@@ -1907,8 +1953,8 @@ fn stalled_bridge_output_is_closed_and_releases_its_permit() {
     let mut server = Running::start(command);
     server.ready();
 
-    let mut healthy = open_bridge(&fixture);
-    let mut stalled = open_bridge(&fixture);
+    let mut healthy = open_bridge(fixture.port);
+    let mut stalled = open_bridge(fixture.port);
     let healthy_process = fixture_identity(&fixture.root.join("hc-connection-1/pid"));
     let stalled_process = fixture_identity(&fixture.root.join("hc-connection-2/pid"));
 
@@ -2129,7 +2175,7 @@ fn max_bridge_connections_validates_range() {
         let mut server = Running::start(command);
         server.ready();
         let host = fixture_identity(&fixture.root.join("host-pid"));
-        let mut socket = open_bridge(&fixture);
+        let mut socket = open_bridge(fixture.port);
         socket.get_mut().shutdown(Shutdown::Write).unwrap();
         let mut trailing = Vec::new();
         socket.read_to_end(&mut trailing).unwrap();
@@ -2368,12 +2414,12 @@ fn reregister_replaces_hd_paths_and_continues_after_failure() {
         .join(format!("hd{}", std::env::consts::EXE_SUFFIX));
     #[cfg(not(windows))]
     let target = format!(
-        "'{}' 'client' 'transport' '--tunnel' 'fixture.use2' '--port' '12345' '--session' 'work' '--timeout' '45' '--devtunnel' 'devtunnel'",
+        "'{}' 'client' 'transport' '--tunnel' 'fixture.use2' '--port' '12345' '--local-port' '45000' '--session' 'work' '--timeout' '45' '--devtunnel' 'devtunnel'",
         old.to_str().unwrap().replace('\'', "'\\''")
     );
     #[cfg(windows)]
     let target = format!(
-        "\"{}\" \"client\" \"transport\" \"--tunnel\" \"fixture.use2\" \"--port\" \"12345\" \"--session\" \"work\" \"--timeout\" \"45\" \"--devtunnel\" \"devtunnel\"",
+        "\"{}\" \"client\" \"transport\" \"--tunnel\" \"fixture.use2\" \"--port\" \"12345\" \"--local-port\" \"45000\" \"--session\" \"work\" \"--timeout\" \"45\" \"--devtunnel\" \"devtunnel\"",
         old.display()
     );
     let unrelated = target.replace("client", "other");
@@ -2430,7 +2476,10 @@ fn reregister_replaces_hd_paths_and_continues_after_failure() {
     let expected = current.to_str().unwrap().to_string();
     assert!(via.contains(&expected), "{via}");
     assert!(
-        via.contains("fixture.use2") && via.contains("12345") && via.contains("devtunnel"),
+        via.contains("fixture.use2")
+            && via.contains("12345")
+            && via.contains("45000")
+            && via.contains("devtunnel"),
         "{via}"
     );
 }
@@ -2769,7 +2818,7 @@ fn managed_server_log_timestamps_app_tunnel_and_hc_lines() {
             .unwrap(),
     );
 
-    let mut socket = open_bridge(&fixture);
+    let mut socket = open_bridge(fixture.port);
     socket.get_mut().shutdown(Shutdown::Write).unwrap();
     let mut remaining = Vec::new();
     socket.read_to_end(&mut remaining).unwrap();

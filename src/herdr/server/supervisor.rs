@@ -303,6 +303,16 @@ pub(crate) fn forwarding_port(line: &str, remote: u16) -> Option<u16> {
 pub(crate) async fn connect(args: ConnectArgs) -> Result<()> {
     let c = args.connection;
     validate_bootstrap(&args.bootstrap, &c.session)?;
+    // Reserve the fixed port before Dev Tunnels picks its own forwarding port.
+    let listener = if let Some(port) = args.local_port {
+        Some(
+            TcpListener::bind(("127.0.0.1", port))
+                .await
+                .with_context(|| format!("Could not bind client local port 127.0.0.1:{port}"))?,
+        )
+    } else {
+        None
+    };
     let mut tunnel = Tunnel::start(&c, "connect")?;
     let result = async {
         let port = timeout(Duration::from_secs(c.timeout), async {
@@ -327,6 +337,10 @@ pub(crate) async fn connect(args: ConnectArgs) -> Result<()> {
         .context(
             "No matching devtunnel local port; check host, login, port and CLI output format",
         )??;
+        ensure!(
+            args.local_port != Some(port),
+            "Dev Tunnels reported the reserved client local port {port}"
+        );
         let mut socket = timeout(
             Duration::from_secs(10),
             TcpStream::connect(("127.0.0.1", port)),
@@ -360,11 +374,19 @@ pub(crate) async fn connect(args: ConnectArgs) -> Result<()> {
             }
         };
         tokio::pin!(transfer);
+        let local_forward = async {
+            match listener {
+                Some(listener) => forward_local(listener, port).await,
+                None => std::future::pending().await,
+            }
+        };
+        tokio::pin!(local_forward);
         let shutdown = shutdown_signal();
         tokio::pin!(shutdown);
         loop {
             tokio::select! {
                 result = &mut transfer => return result,
+                result = &mut local_forward => return result,
                 status = tunnel.child.wait() => bail!("devtunnel connect exited: {}", status?),
                 result = &mut shutdown => return result,
                 line = tunnel.lines.recv() => {
@@ -376,4 +398,24 @@ pub(crate) async fn connect(args: ConnectArgs) -> Result<()> {
     .await;
     let cleanup = tunnel.stop().await;
     result.and(cleanup)
+}
+
+async fn forward_local(listener: TcpListener, port: u16) -> Result<()> {
+    let mut connections = JoinSet::new();
+    loop {
+        tokio::select! {
+            accepted = listener.accept() => {
+                let (mut client, _) = accepted.context("Could not accept local forwarding connection")?;
+                connections.spawn(async move {
+                    let mut tunnel = TcpStream::connect(("127.0.0.1", port)).await?;
+                    tokio::io::copy_bidirectional(&mut client, &mut tunnel).await
+                });
+            }
+            Some(result) = connections.join_next(), if !connections.is_empty() => {
+                if let Err(error) = result.context("Local forwarding task failed")? {
+                    log::debug!("Local forwarding connection failed: {error}");
+                }
+            }
+        }
+    }
 }

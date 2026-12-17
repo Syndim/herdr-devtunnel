@@ -113,10 +113,12 @@ fn reconnect_only_our_standalone_transport_and_ignores_inherited_socket() {
             .join(" ")
     };
     let full = format!(
-        "{} {} {} {} {} {} {} {} {}",
+        "{} {} {} {} {} {} {} {} {} {} {}",
         target(&registered, false),
         quote("--port"),
         quote("43821"),
+        quote("--local-port"),
+        quote("45000"),
         quote("--session"),
         quote("work"),
         quote("--timeout"),
