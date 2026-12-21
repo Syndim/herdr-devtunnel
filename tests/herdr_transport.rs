@@ -2787,16 +2787,58 @@ fn reconnect_all_continues_after_a_broken_server_and_supports_server_only() {
 }
 
 #[test]
-fn reconnect_requires_all_and_reports_empty_scopes() {
+fn reconnect_named_clients_only_connects_selected_machines() {
     let fixture = Fixture::new();
-    assert!(
-        !fixture
+    reconnect_machines(&fixture, &["first", "second", "third"]);
+    let output = fixture
+        .command("reconnect")
+        .args(["--name", "first", "--name", "third", "--name", "first"])
+        .output()
+        .unwrap();
+    success(&output);
+    assert_eq!(reconnected_names(&fixture), ["first", "third"]);
+    assert!(!fixture.root.join(".herdr-devtunnel").exists());
+    assert!(!String::from_utf8_lossy(&output.stdout).contains("managed Herdr servers"));
+}
+
+#[test]
+fn reconnect_named_clients_reports_unmatched_names_and_connects_matches() {
+    let fixture = Fixture::new();
+    reconnect_machines(&fixture, &["first", "second"]);
+    let output = fixture
+        .command("reconnect")
+        .args([
+            "--role", "client", "--name", "missing", "--name", "ssh", "--name", "first",
+        ])
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("missing: no matching Herdr dev-tunnel registration"));
+    assert!(stderr.contains("ssh: no matching Herdr dev-tunnel registration"));
+    assert_eq!(reconnected_names(&fixture), ["first"]);
+}
+
+#[test]
+fn reconnect_requires_explicit_scope_and_reports_empty_scopes() {
+    let fixture = Fixture::new();
+    for args in [&[][..], &["--all", "--name", "first"]] {
+        let output = fixture.command("reconnect").args(args).output().unwrap();
+        assert_eq!(output.status.code(), Some(2), "{args:?}: {output:?}");
+    }
+    for role in ["server", "both"] {
+        let output = fixture
             .command("reconnect")
+            .args(["--name", "first", "--role", role])
             .output()
-            .unwrap()
-            .status
-            .success()
-    );
+            .unwrap();
+        assert!(!output.status.success());
+        assert!(
+            String::from_utf8_lossy(&output.stderr)
+                .contains("--name can only be used with --role client")
+        );
+    }
+    assert!(!fixture.root.join("api-calls").exists());
     for subcommand in ["reconnect", "r"] {
         let output = fixture.command(subcommand).arg("--all").output().unwrap();
         success(&output);

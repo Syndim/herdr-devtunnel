@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use super::{Arguments, api};
 use anyhow::{Context, Result, ensure};
 use serde::Deserialize;
@@ -27,12 +29,17 @@ pub(super) async fn reconnect_clients(args: &Arguments) -> Result<()> {
         serde_json::from_value(api::call_local(args, "machine.list", json!({})).await?)
             .context("Invalid hc machine list")?;
     let current_exe = std::env::current_exe().context("Cannot identify reconnect executable")?;
+    let mut pending: BTreeSet<_> = args.names.iter().map(String::as_str).collect();
     let mut count = 0;
     let mut failures = Vec::new();
     for machine in machines.machines {
-        if !machine.via || !is_our_transport(&machine.target, &current_exe) {
+        if (!args.all && !pending.contains(machine.name.as_str()))
+            || !machine.via
+            || !is_our_transport(&machine.target, &current_exe)
+        {
             continue;
         }
+        pending.remove(machine.name.as_str());
         count += 1;
         let result = async {
             let result =
@@ -56,7 +63,13 @@ pub(super) async fn reconnect_clients(args: &Arguments) -> Result<()> {
             }
         }
     }
-    if count == 0 {
+    for name in pending {
+        failures.push(format!(
+            "{name}: no matching Herdr dev-tunnel registration in local session '{}'",
+            args.session
+        ));
+    }
+    if args.all && count == 0 {
         println!("No registered Herdr dev-tunnel machines found.");
     }
     ensure!(

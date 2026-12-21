@@ -8,19 +8,27 @@ use clap::Args;
 
 use crate::background;
 use crate::herdr::config::Role;
-use crate::herdr::validation::parse_session;
+use crate::herdr::validation::{parse_machine, parse_session};
 
 #[derive(Args)]
+#[command(group(clap::ArgGroup::new("target").required(true).args(["all", "names"])))]
 pub struct Arguments {
     /// Reconnect all running server profiles and registered Herdr tunnel machines.
     #[arg(
         long,
-        required = true,
         long_help = "Reconnect running servers and registered Herdr tunnel machines. Client registrations must use an absolute executable path resolving to this executable, including through symlinks. Replacing the binary at the same path preserves recognition; a different path, even a copy, does not."
     )]
     all: bool,
-    /// Limit reconnection to local servers or remote client connections.
-    #[arg(long, value_enum, default_value = "both")]
+    /// Reconnect a registered client machine by name (repeatable).
+    #[arg(long = "name", value_name = "MACHINE", value_parser = parse_machine)]
+    names: Vec<String>,
+    /// Limit --all to local servers or remote client connections. Named reconnects use the client role.
+    #[arg(
+        long,
+        value_enum,
+        default_value = "both",
+        default_value_if("names", clap::builder::ArgPredicate::IsPresent, "client")
+    )]
     pub(super) role: Role,
     /// Local hc session containing the remote machine registrations.
     #[arg(long, visible_alias = "local-session", default_value = "default", value_parser = parse_session)]
@@ -47,6 +55,7 @@ pub struct ReRegisterArguments {
 pub(crate) async fn reregister(args: ReRegisterArguments) -> Result<()> {
     let args = Arguments {
         all: true,
+        names: Vec::new(),
         role: Role::Client,
         session: args.session,
         hc: args.hc,
@@ -56,6 +65,10 @@ pub(crate) async fn reregister(args: ReRegisterArguments) -> Result<()> {
 }
 
 pub(crate) async fn run(args: Arguments) -> Result<()> {
+    ensure!(
+        args.all || args.role == Role::Client,
+        "--name can only be used with --role client"
+    );
     let mut failures = Vec::new();
     if args.role != Role::Client
         && let Err(error) = background::reconnect_all()
