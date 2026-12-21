@@ -11,26 +11,32 @@ use crate::herdr::config::Role;
 use crate::herdr::validation::{parse_machine, parse_session};
 
 #[derive(Args)]
-#[command(group(clap::ArgGroup::new("target").required(true).args(["all", "names"])))]
+#[command(group(
+    clap::ArgGroup::new("target")
+        .required(true)
+        .multiple(true)
+        .args(["all", "names", "session"])
+))]
 pub struct Arguments {
     /// Reconnect all running server profiles and registered Herdr tunnel machines.
     #[arg(
         long,
+        conflicts_with = "names",
         long_help = "Reconnect running servers and registered Herdr tunnel machines. Client registrations must use an absolute executable path resolving to this executable, including through symlinks. Replacing the binary at the same path preserves recognition; a different path, even a copy, does not."
     )]
     all: bool,
     /// Reconnect a registered client machine by name (repeatable).
     #[arg(long = "name", value_name = "MACHINE", value_parser = parse_machine)]
     names: Vec<String>,
-    /// Limit --all to local servers or remote client connections. Named reconnects use the client role.
+    /// Limit --all to local servers or remote client connections. Defaults to both with --all.
     #[arg(
         long,
         value_enum,
-        default_value = "both",
-        default_value_if("names", clap::builder::ArgPredicate::IsPresent, "client")
+        default_value = "client",
+        default_value_if("all", clap::builder::ArgPredicate::Equals("true".into()), "both")
     )]
     pub(super) role: Role,
-    /// Local hc session containing the remote machine registrations.
+    /// Local hc session to reconnect. Use with --name to select specific machines in that session.
     #[arg(long, visible_alias = "local-session", default_value = "default", value_parser = parse_session)]
     pub(super) session: String,
     #[arg(long, default_value = "hc")]
@@ -67,7 +73,7 @@ pub(crate) async fn reregister(args: ReRegisterArguments) -> Result<()> {
 pub(crate) async fn run(args: Arguments) -> Result<()> {
     ensure!(
         args.all || args.role == Role::Client,
-        "--name can only be used with --role client"
+        "--role server and --role both require --all"
     );
     let mut failures = Vec::new();
     if args.role != Role::Client

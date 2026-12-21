@@ -71,7 +71,7 @@ impl Fixture {
             "server" => command.args(["server", "start"]),
             "client" => command.args(["client", "connect"]),
             "connect" => command.args(["client", "transport"]),
-            "reconnect" | "r" => command.args(["client", "reconnect"]),
+            "reconnect" | "r" => command.args(["client", subcommand]),
             "re-register" => command.args(["client", "re-register"]),
             "stop" => command.args(["server", "stop"]),
             "status" => command.args(["server", "status"]),
@@ -2695,32 +2695,31 @@ fn reconnect_all_restarts_running_servers_and_preserves_client_registrations() {
 #[test]
 fn reconnect_session_alias_preserves_default_and_socket_selection() {
     let fixture = Fixture::new();
-    reconnect_machines(&fixture, &["workbox"]);
-    for (subcommand, option, expected) in [
-        ("reconnect", None, "default"),
-        ("reconnect", Some("--session"), "local"),
-        ("reconnect", Some("--local-session"), "local"),
-        ("r", Some("--local-session"), "local"),
+    reconnect_machines(&fixture, &["workbox", "labbox"]);
+    for (subcommand, args, expected) in [
+        ("reconnect", &["--all", "--role", "client"][..], "default"),
+        ("reconnect", &["--session", "default"], "default"),
+        ("reconnect", &["--session", "local"], "local"),
+        ("reconnect", &["--local-session", "local"], "local"),
+        ("r", &["--local-session", "local"], "local"),
     ] {
-        let mut command = fixture.command(subcommand);
-        command.args(["--all", "--role", "client"]);
-        if let Some(option) = option {
-            command.args([option, "local"]);
-        }
-        let output = command
+        let output = fixture
+            .command(subcommand)
+            .args(args)
             .env("HC_SESSION", "inherited")
             .env("HC_SOCKET", fixture.root.join("wrong.sock"))
             .output()
             .unwrap();
         success(&output);
+        assert!(!String::from_utf8_lossy(&output.stdout).contains("managed Herdr servers"));
         let calls = fs::read_to_string(fixture.root.join("api-calls")).unwrap();
         assert_eq!(
             calls
                 .matches(&format!("connect --session {expected}\n"))
                 .count(),
-            2
+            3
         );
-        assert_eq!(reconnected_names(&fixture), ["workbox"]);
+        assert_eq!(reconnected_names(&fixture), ["workbox", "labbox"]);
         assert_eq!(
             fs::read_to_string(fixture.root.join("api-HC_SESSION")).unwrap(),
             "Some:inherited"
@@ -2792,7 +2791,16 @@ fn reconnect_named_clients_only_connects_selected_machines() {
     reconnect_machines(&fixture, &["first", "second", "third"]);
     let output = fixture
         .command("reconnect")
-        .args(["--name", "first", "--name", "third", "--name", "first"])
+        .args([
+            "--session",
+            "work",
+            "--name",
+            "first",
+            "--name",
+            "third",
+            "--name",
+            "first",
+        ])
         .output()
         .unwrap();
     success(&output);
@@ -2826,17 +2834,20 @@ fn reconnect_requires_explicit_scope_and_reports_empty_scopes() {
         let output = fixture.command("reconnect").args(args).output().unwrap();
         assert_eq!(output.status.code(), Some(2), "{args:?}: {output:?}");
     }
-    for role in ["server", "both"] {
-        let output = fixture
-            .command("reconnect")
-            .args(["--name", "first", "--role", role])
-            .output()
-            .unwrap();
-        assert!(!output.status.success());
-        assert!(
-            String::from_utf8_lossy(&output.stderr)
-                .contains("--name can only be used with --role client")
-        );
+    for scope in [["--name", "first"], ["--session", "work"]] {
+        for role in ["server", "both"] {
+            let output = fixture
+                .command("reconnect")
+                .args(scope)
+                .args(["--role", role])
+                .output()
+                .unwrap();
+            assert!(!output.status.success());
+            assert!(
+                String::from_utf8_lossy(&output.stderr)
+                    .contains("--role server and --role both require --all")
+            );
+        }
     }
     assert!(!fixture.root.join("api-calls").exists());
     for subcommand in ["reconnect", "r"] {

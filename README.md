@@ -64,6 +64,12 @@ Use the same local `hc` core in Herdr App and in later `hc` commands. To reconne
 hd client reconnect --name remote-box --name other-box
 ```
 
+Use `--session` to reconnect all registered tunnel machines in one local `hc` session. Add `--name` to select specific machines in that session.
+
+```sh
+hd client reconnect --session work
+```
+
 Use `--all` to reconnect all running servers and registered machines.
 
 ```sh
