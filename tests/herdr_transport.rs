@@ -71,7 +71,7 @@ impl Fixture {
             "server" => command.args(["server", "start"]),
             "client" => command.args(["client", "connect"]),
             "connect" => command.args(["client", "transport"]),
-            "reconnect" | "r" => command.args(["client", "reconnect"]),
+            "reconnect" | "r" => command.args(["client", subcommand]),
             "re-register" => command.args(["client", "re-register"]),
             "stop" => command.args(["server", "stop"]),
             "status" => command.args(["server", "status"]),
@@ -2695,32 +2695,31 @@ fn reconnect_all_restarts_running_servers_and_preserves_client_registrations() {
 #[test]
 fn reconnect_session_alias_preserves_default_and_socket_selection() {
     let fixture = Fixture::new();
-    reconnect_machines(&fixture, &["workbox"]);
-    for (subcommand, option, expected) in [
-        ("reconnect", None, "default"),
-        ("reconnect", Some("--session"), "local"),
-        ("reconnect", Some("--local-session"), "local"),
-        ("r", Some("--local-session"), "local"),
+    reconnect_machines(&fixture, &["workbox", "labbox"]);
+    for (subcommand, args, expected) in [
+        ("reconnect", &["--all", "--role", "client"][..], "default"),
+        ("reconnect", &["--session", "default"], "default"),
+        ("reconnect", &["--session", "local"], "local"),
+        ("reconnect", &["--local-session", "local"], "local"),
+        ("r", &["--local-session", "local"], "local"),
     ] {
-        let mut command = fixture.command(subcommand);
-        command.args(["--all", "--role", "client"]);
-        if let Some(option) = option {
-            command.args([option, "local"]);
-        }
-        let output = command
+        let output = fixture
+            .command(subcommand)
+            .args(args)
             .env("HC_SESSION", "inherited")
             .env("HC_SOCKET", fixture.root.join("wrong.sock"))
             .output()
             .unwrap();
         success(&output);
+        assert!(!String::from_utf8_lossy(&output.stdout).contains("managed Herdr servers"));
         let calls = fs::read_to_string(fixture.root.join("api-calls")).unwrap();
         assert_eq!(
             calls
                 .matches(&format!("connect --session {expected}\n"))
                 .count(),
-            2
+            3
         );
-        assert_eq!(reconnected_names(&fixture), ["workbox"]);
+        assert_eq!(reconnected_names(&fixture), ["workbox", "labbox"]);
         assert_eq!(
             fs::read_to_string(fixture.root.join("api-HC_SESSION")).unwrap(),
             "Some:inherited"
@@ -2787,16 +2786,70 @@ fn reconnect_all_continues_after_a_broken_server_and_supports_server_only() {
 }
 
 #[test]
-fn reconnect_requires_all_and_reports_empty_scopes() {
+fn reconnect_named_clients_only_connects_selected_machines() {
     let fixture = Fixture::new();
-    assert!(
-        !fixture
-            .command("reconnect")
-            .output()
-            .unwrap()
-            .status
-            .success()
-    );
+    reconnect_machines(&fixture, &["first", "second", "third"]);
+    let output = fixture
+        .command("reconnect")
+        .args([
+            "--session",
+            "work",
+            "--name",
+            "first",
+            "--name",
+            "third",
+            "--name",
+            "first",
+        ])
+        .output()
+        .unwrap();
+    success(&output);
+    assert_eq!(reconnected_names(&fixture), ["first", "third"]);
+    assert!(!fixture.root.join(".herdr-devtunnel").exists());
+    assert!(!String::from_utf8_lossy(&output.stdout).contains("managed Herdr servers"));
+}
+
+#[test]
+fn reconnect_named_clients_reports_unmatched_names_and_connects_matches() {
+    let fixture = Fixture::new();
+    reconnect_machines(&fixture, &["first", "second"]);
+    let output = fixture
+        .command("reconnect")
+        .args([
+            "--role", "client", "--name", "missing", "--name", "ssh", "--name", "first",
+        ])
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("missing: no matching Herdr dev-tunnel registration"));
+    assert!(stderr.contains("ssh: no matching Herdr dev-tunnel registration"));
+    assert_eq!(reconnected_names(&fixture), ["first"]);
+}
+
+#[test]
+fn reconnect_requires_explicit_scope_and_reports_empty_scopes() {
+    let fixture = Fixture::new();
+    for args in [&[][..], &["--all", "--name", "first"]] {
+        let output = fixture.command("reconnect").args(args).output().unwrap();
+        assert_eq!(output.status.code(), Some(2), "{args:?}: {output:?}");
+    }
+    for scope in [["--name", "first"], ["--session", "work"]] {
+        for role in ["server", "both"] {
+            let output = fixture
+                .command("reconnect")
+                .args(scope)
+                .args(["--role", role])
+                .output()
+                .unwrap();
+            assert!(!output.status.success());
+            assert!(
+                String::from_utf8_lossy(&output.stderr)
+                    .contains("--role server and --role both require --all")
+            );
+        }
+    }
+    assert!(!fixture.root.join("api-calls").exists());
     for subcommand in ["reconnect", "r"] {
         let output = fixture.command(subcommand).arg("--all").output().unwrap();
         success(&output);
