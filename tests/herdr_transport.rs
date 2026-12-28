@@ -51,6 +51,17 @@ impl Fixture {
             .unwrap();
         success(&result);
         fs::copy(&hc, &dt).unwrap();
+        let sdk = root.join(".herdr-devtunnel-sdk");
+        for package in ["dev-tunnels-connections", "dev-tunnels-management"] {
+            let module = sdk.join("node_modules/@microsoft").join(package);
+            fs::create_dir_all(&module).unwrap();
+            fs::write(
+                module.join("package.json"),
+                r#"{"main":"../../../sdk.cjs"}"#,
+            )
+            .unwrap();
+        }
+        fs::write(sdk.join("sdk.cjs"), include_str!("fixtures/relay.cjs")).unwrap();
         let port = allocate_port();
         Self {
             root,
@@ -59,6 +70,16 @@ impl Fixture {
             dt,
             port,
         }
+    }
+
+    fn client_path(&self, first: &Path) -> std::ffi::OsString {
+        let node = which::which("node").unwrap();
+        let paths = [first, node.parent().unwrap()];
+        #[cfg(unix)]
+        let sh = which::which("sh").unwrap();
+        #[cfg(unix)]
+        let paths = paths.into_iter().chain(sh.parent());
+        std::env::join_paths(paths).unwrap()
     }
 
     fn command(&self, subcommand: &str) -> Command {
@@ -893,7 +914,7 @@ fn client_registration_uses_current_executable_not_path_hd() {
         &fixture
             .connection("client")
             .args(["--name", "workbox"])
-            .env("PATH", &bin)
+            .env("PATH", fixture.client_path(&bin))
             .output()
             .unwrap(),
     );
@@ -910,14 +931,14 @@ fn client_registration_uses_current_executable_not_path_hd() {
 #[cfg(windows)]
 fn client_uses_direct_execution_without_git_or_shell() {
     let fixture = Fixture::new();
-    let path = &fixture.root;
-    assert!(!path.join("git.exe").exists());
-    assert!(!path.join("sh.exe").exists());
+    assert!(!fixture.root.join("git.exe").exists());
+    assert!(!fixture.root.join("sh.exe").exists());
+    let path = fixture.client_path(&fixture.root);
 
     let doctor = fixture
         .command("doctor")
         .args(["--role", "client", "--json"])
-        .env("PATH", path)
+        .env("PATH", &path)
         .output()
         .unwrap();
     success(&doctor);
@@ -934,7 +955,7 @@ fn client_uses_direct_execution_without_git_or_shell() {
     let legacy_doctor = fixture
         .command("doctor")
         .args(["--role", "client", "--json"])
-        .env("PATH", path)
+        .env("PATH", &path)
         .env("HERDR_TEST_FIXTURE_LEGACY_HC", "1")
         .output()
         .unwrap();
@@ -942,7 +963,7 @@ fn client_uses_direct_execution_without_git_or_shell() {
     let legacy_client = fixture
         .connection("client")
         .args(["--name", "workbox"])
-        .env("PATH", path)
+        .env("PATH", &path)
         .env("HERDR_TEST_FIXTURE_LEGACY_HC", "1")
         .output()
         .unwrap();
@@ -955,14 +976,14 @@ fn client_uses_direct_execution_without_git_or_shell() {
     let result = fixture
         .connection("client")
         .args(["--name", "workbox"])
-        .env("PATH", path)
+        .env("PATH", &path)
         .output()
         .unwrap();
     success(&result);
     let child_path = fs::read_to_string(fixture.root.join("machine-path")).unwrap();
     assert_eq!(
         std::env::split_paths(&child_path).collect::<Vec<_>>(),
-        vec![path.clone()]
+        std::env::split_paths(&path).collect::<Vec<_>>()
     );
 }
 
@@ -1101,16 +1122,7 @@ fn native_transport_and_setup_use_only_scratch_processes() {
     let local_port = allocate_port().to_string();
     registration
         .args(["--name", "scratch", "--local-port", &local_port])
-        .env("PATH", &fixture.root);
-    #[cfg(unix)]
-    registration.env(
-        "PATH",
-        std::env::join_paths([
-            fixture.root.clone(),
-            which::which("sh").unwrap().parent().unwrap().to_path_buf(),
-        ])
-        .unwrap(),
-    );
+        .env("PATH", fixture.client_path(&fixture.root));
     gate_connector(&mut registration, "registration");
     let registration = Running::start(registration);
     let registration_process = release_connector(&fixture, "registration");
@@ -1782,11 +1794,11 @@ fn open_bridge(port: u16) -> BufReader<TcpStream> {
 }
 
 #[test]
-fn client_forwards_on_the_requested_local_port_until_transport_exits() {
+fn client_forwards_on_one_local_port_and_mints_a_token_on_each_launch() {
     let fixture = Fixture::new();
     let occupied = reserve_port();
     let port = occupied.local_addr().unwrap().port();
-    let connector = || {
+    let connector_command = || {
         let mut command = fixture.connection("connect");
         command
             .args(["--local-port", &port.to_string(), bootstrap()])
@@ -1794,7 +1806,7 @@ fn client_forwards_on_the_requested_local_port_until_transport_exits() {
         command
     };
 
-    let refused = connector().output().unwrap();
+    let refused = connector_command().output().unwrap();
     assert!(!refused.status.success());
     assert!(String::from_utf8_lossy(&refused.stderr).contains("Could not bind client local port"));
     assert!(!fixture.root.join("connect-pid").exists());
@@ -1802,7 +1814,7 @@ fn client_forwards_on_the_requested_local_port_until_transport_exits() {
 
     let mut server = Running::start(fixture.foreground_server());
     server.ready();
-    let mut connector = Running::start(connector());
+    let mut connector = Running::start(connector_command());
     let mut input = connector.child.stdin.take().unwrap();
     input.write_all(b"transport probe").unwrap();
     wait_until(|| !hc_connections(&fixture).is_empty());
@@ -1815,6 +1827,28 @@ fn client_forwards_on_the_requested_local_port_until_transport_exits() {
     let output = connector.output();
     success(&output);
     assert_eq!(output.stdout, b"transport probe");
+    assert!(TcpStream::connect(("127.0.0.1", port)).is_err());
+
+    let first_token = fs::read_to_string(fixture.root.join("sdk-token")).unwrap();
+    success(&connector_command().output().unwrap());
+    let second_token = fs::read_to_string(fixture.root.join("sdk-token")).unwrap();
+    assert_ne!(first_token, second_token);
+    let commands = fs::read_to_string(fixture.root.join("tunnel-commands")).unwrap();
+    assert_eq!(
+        commands
+            .lines()
+            .filter(|line| *line == "token fixture.use2 --scope connect --json")
+            .count(),
+        2
+    );
+    assert!(!commands.lines().any(|line| line.starts_with("connect ")));
+
+    fs::write(fixture.root.join("token-failure"), "").unwrap();
+    let failed = connector_command().output().unwrap();
+    assert!(!failed.status.success());
+    let error = String::from_utf8_lossy(&failed.stderr);
+    assert!(error.contains("Could not issue a Dev Tunnels connect token"));
+    assert!(!error.contains("fixture sensitive token diagnostic"));
     assert!(TcpStream::connect(("127.0.0.1", port)).is_err());
 }
 

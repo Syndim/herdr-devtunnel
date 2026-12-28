@@ -214,7 +214,7 @@ impl ServerStartArgs {
 pub(crate) struct ClientArgs {
     #[command(flatten)]
     pub(crate) connection: Connection,
-    /// Fixed client loopback port. If omitted, use the port assigned by Dev Tunnels.
+    /// Fixed client loopback port. If omitted, no local port is opened.
     #[arg(long, value_parser = clap::value_parser!(u16).range(1..))]
     pub(crate) local_port: Option<u16>,
     #[arg(long, value_parser = parse_machine)]
@@ -235,7 +235,7 @@ pub(crate) struct ConnectArgs {
 
 #[derive(Args)]
 pub(crate) struct TunnelArgs {
-    #[arg(value_parser = ["host", "connect"])]
+    #[arg(value_parser = ["host"])]
     pub(crate) mode: String,
     #[arg(long, value_parser = parse_tunnel)]
     pub(crate) tunnel: String,

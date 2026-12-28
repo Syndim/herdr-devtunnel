@@ -7,7 +7,6 @@ pub(crate) mod validation;
 #[cfg(test)]
 mod tests {
     use super::server::protocol::{HANDSHAKE_LIMIT, read_hello, validate_bootstrap};
-    use super::server::supervisor::forwarding_port;
     use crate::cli::Arguments as Cli;
     use crate::devtunnel::policy::{
         empty_acl, port_list, tunnel_id, validate_ports, validate_tunnel,
@@ -116,29 +115,6 @@ mod tests {
         ] {
             assert_eq!(tunnel_id(&value, "box"), "box.inc1");
         }
-    }
-
-    #[test]
-    fn forwarding_requires_matching_ipv4_port() {
-        assert_eq!(
-            forwarding_port(
-                "SSH: Forwarding from 127.0.0.1:53123 to host port 43821.",
-                43821
-            ),
-            Some(53123)
-        );
-        assert_eq!(
-            forwarding_port("Forwarding from [::1]:53123 to host port 43821.", 43821),
-            None
-        );
-        assert_eq!(
-            forwarding_port("Forwarding from 127.0.0.1:53123 to host port 22.", 43821),
-            None
-        );
-        assert_eq!(
-            forwarding_port("Forwarding from 127.0.0.1:0 to host port 43821.", 43821),
-            None
-        );
     }
 
     #[tokio::test]

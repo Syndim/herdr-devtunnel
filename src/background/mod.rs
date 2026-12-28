@@ -10,7 +10,7 @@ use std::path::PathBuf;
 
 pub(crate) use profile::{reconnect_all, start, status, stop};
 pub(crate) use reporter::Reporter;
-pub(crate) use state::StartDefaults;
+pub(crate) use state::{StartDefaults, runtime_directory};
 pub(crate) use worker::worker;
 
 #[derive(Args)]

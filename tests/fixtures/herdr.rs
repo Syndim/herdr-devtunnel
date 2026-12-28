@@ -1,5 +1,4 @@
 use std::io::{BufRead, Read, Write};
-use std::net::{Shutdown, TcpListener, TcpStream};
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::thread;
@@ -434,34 +433,16 @@ fn main() {
                 }
             }
         }
-        Some("connect") => {
-            let pid = std::process::id().to_string();
-            publish(&root, "connect-pid", &pid);
-            if let Ok(gate) = std::env::var("HERDR_TEST_FIXTURE_CONNECT_GATE") {
-                publish(&root, &format!("connect-{gate}-identity"), &pid);
-                while !root.join(format!("connect-{gate}-release")).exists() {
-                    thread::sleep(Duration::from_millis(10));
-                }
+        Some("token") => {
+            assert_eq!(&args[2..], ["--scope", "connect", "--json"]);
+            if root.join("token-failure").exists() {
+                eprintln!("fixture sensitive token diagnostic");
+                std::process::exit(1);
             }
-            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-            let local = listener.local_addr().unwrap().port();
-            println!("\x1b[32mForwarding from 127.0.0.1:{local} to host port {port}.\x1b[0m");
-            println!("PortForwardingService listening on 127.0.0.1:{local}.");
-            std::io::stdout().flush().unwrap();
-            for socket in listener.incoming() {
-                let mut local = socket.unwrap();
-                let mut remote = TcpStream::connect(format!("127.0.0.1:{port}")).unwrap();
-                let mut local_read = local.try_clone().unwrap();
-                let mut remote_write = remote.try_clone().unwrap();
-                thread::spawn(move || {
-                    let _ = std::io::copy(&mut local_read, &mut remote_write);
-                    let _ = remote_write.shutdown(Shutdown::Write);
-                });
-                thread::spawn(move || {
-                    let _ = std::io::copy(&mut remote, &mut local);
-                    let _ = local.shutdown(Shutdown::Write);
-                });
-            }
+            println!(
+                r#"{{"token":"fixture-connect-{}"}}"#,
+                std::process::id()
+            );
         }
         Some("host") => {
             let attempt = (1u32..)

@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::time::timeout;
 
-pub(super) const MAGIC: &str = "syndim/herdr-devtunnel/v1";
+pub(in crate::herdr) const MAGIC: &str = "syndim/herdr-devtunnel/v1";
 pub(crate) const HANDSHAKE_LIMIT: usize = 4096;
 pub(crate) fn validate_bootstrap(line: &str, session: &str) -> Result<()> {
     let pattern = Regex::new(
@@ -27,7 +27,7 @@ pub(crate) struct Hello {
     pub(crate) protocol: String,
     pub(crate) session: String,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub(super) ok: Option<bool>,
+    pub(in crate::herdr) ok: Option<bool>,
 }
 
 pub(crate) async fn read_line(
@@ -61,7 +61,7 @@ pub(crate) async fn read_hello(
     serde_json::from_slice(&bytes).context("Invalid bridge handshake")
 }
 
-pub(super) async fn write_hello(
+pub(in crate::herdr) async fn write_hello(
     writer: &mut (impl AsyncWrite + Unpin),
     session: &str,
     ok: Option<bool>,

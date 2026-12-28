@@ -21,13 +21,13 @@ pub(crate) struct Tunnel {
 }
 
 impl Tunnel {
-    pub(crate) fn start(c: &Connection, mode: &str) -> Result<Self> {
+    pub(crate) fn start(c: &Connection) -> Result<Self> {
         let mut supervisor = command(std::env::current_exe()?);
         // EOF, not killing this supervisor, must reap the official CLI even
         // when the connector itself is abruptly terminated.
         supervisor.kill_on_drop(false);
         let mut child = supervisor
-            .args(["_tunnel", mode, "--tunnel", &c.tunnel, "--devtunnel"])
+            .args(["_tunnel", "host", "--tunnel", &c.tunnel, "--devtunnel"])
             .arg(executable(&c.tools.devtunnel)?)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())

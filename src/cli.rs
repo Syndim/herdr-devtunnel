@@ -109,7 +109,7 @@ impl Commands {
                 } => crate::herdr::reconnect::reregister(args).await,
                 Self::Client {
                     command: ClientCommands::Transport(args),
-                } => crate::herdr::server::connect(args).await,
+                } => crate::herdr::client::connect(args).await,
                 Self::Tunnel(args) => crate::devtunnel::process::tunnel_worker(args).await,
                 Self::ServerWorker(args) => crate::background::worker(args).await,
             }

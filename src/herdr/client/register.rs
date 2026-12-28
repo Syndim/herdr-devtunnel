@@ -15,6 +15,7 @@ pub(crate) async fn add(args: ClientArgs) -> Result<()> {
     check_via_contract(&hc).await?;
     #[cfg(not(windows))]
     client_shell()?;
+    super::sdk_runtime()?;
     let via = super::transport::via_command(&c, dt, args.local_port)?;
     eprintln!(
         "[herdr] Registering {} using a private tunnel, not SSH",

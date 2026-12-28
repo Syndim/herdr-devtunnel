@@ -59,6 +59,15 @@ pub(crate) async fn doctor(args: DoctorArgs) -> Result<()> {
             client_shell().map(|p| p.display().to_string()),
         ));
     }
+    if args.role != Role::Server {
+        let sdk = async {
+            let (node, _) = crate::herdr::client::sdk_runtime()?;
+            let version = output(&node, &["--version"], 45).await?;
+            Ok(format!("Node.js {}", version.trim()))
+        }
+        .await;
+        checks.push(check("devtunnel-sdk", sdk));
+    }
     let ok = checks.iter().all(|c| c.ok);
     if args.json {
         println!(

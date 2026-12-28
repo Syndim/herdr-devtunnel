@@ -25,6 +25,14 @@ Install Herdr Core (`hc`) and the Microsoft Dev Tunnels CLI (`devtunnel`) on bot
 
 On Unix, the client also needs `sh` on `PATH`. Windows clients with Herdr Core 0.1.20 or later do not need `sh` for this tunnel. Sign in to Dev Tunnels with the same account and identity provider on both machines.
 
+The client also needs Node.js 22 or newer on the `PATH` inherited by its `hc` core. Install the Microsoft Dev Tunnels SDK once for the user running the client:
+
+```sh
+npm install --ignore-scripts --prefix "$HOME/.herdr-devtunnel-sdk" @microsoft/dev-tunnels-connections@1.3.82
+```
+
+On Windows, run the command in PowerShell, where `$HOME` is the user profile.
+
 Check the local dependencies and log in:
 
 ```sh
@@ -56,7 +64,9 @@ hc machine ls
 hc exec --on remote-box whoami
 ```
 
-Add `--local-port 45000` to `hd client connect` to forward the tunnel on `127.0.0.1:45000` while the machine is connected. The local port must be free and is saved with the machine for reconnects. `--port` selects the remote tunnel port, which defaults to `43821`.
+Add `--local-port 45000` to `hd client connect` to forward the tunnel on `127.0.0.1:45000` while the machine is connected. The local port must be free and is saved with the machine for reconnects. Without `--local-port`, the client opens no local TCP listener. `--port` selects the remote tunnel port, which defaults to `43821`.
+
+Each transport launch requests a new connect token from the signed-in Dev Tunnels CLI. After the relay disconnects, Herdr Core starts a new transport and obtains a fresh token. If the CLI login expires, sign in again with `devtunnel user login`.
 
 Use the same local `hc` core in Herdr App and in later `hc` commands. To reconnect specific registered machines after a restart or network interruption, pass `--name` for each one.
 
